@@ -1886,24 +1886,53 @@ const getIcon = (name) => Icons[name] || Icons.File;
 
 /* --- FIXED INPUT COMPONENT (SELECT + DUAL CALENDARS + REDIRECT) --- */
 
-/** Dark in-app select (filters + forms) — never uses OS white picker on mobile */
+/** Dark in-app select (filters + forms) — portal menu on top of everything */
 const UUSelect = ({ value, onChange, options = [], allLabel = 'All', className = '', compact = false }) => {
     const [open, setOpen] = useState(false);
+    const [menuBox, setMenuBox] = useState(null);
     const ref = useRef(null);
+    const btnRef = useRef(null);
     const list = Array.isArray(options) ? options : [];
 
+    const placeMenu = React.useCallback(() => {
+        const el = btnRef.current || ref.current;
+        if (!el) return;
+        const r = el.getBoundingClientRect();
+        const width = Math.max(r.width, compact ? 160 : 200);
+        let left = r.left;
+        if (left + width > window.innerWidth - 8) left = Math.max(8, window.innerWidth - width - 8);
+        if (left < 8) left = 8;
+        const gap = 6;
+        const spaceBelow = window.innerHeight - r.bottom - gap;
+        const openUp = spaceBelow < 180 && r.top > spaceBelow;
+        const maxHeight = Math.min(240, openUp ? Math.max(120, r.top - gap - 8) : Math.max(120, spaceBelow - 8));
+        const top = openUp ? Math.max(8, r.top - gap - maxHeight) : r.bottom + gap;
+        setMenuBox({ top, left, width, maxHeight });
+    }, [compact]);
+
     useEffect(() => {
-        if (!open) return undefined;
+        if (!open) {
+            setMenuBox(null);
+            return undefined;
+        }
+        placeMenu();
         const onDoc = (e) => {
-            if (ref.current && !ref.current.contains(e.target)) setOpen(false);
+            if (ref.current && ref.current.contains(e.target)) return;
+            if (e.target && e.target.closest && e.target.closest('[data-uu-select-menu]')) return;
+            setOpen(false);
         };
+        const onRepo = () => placeMenu();
         document.addEventListener('mousedown', onDoc);
-        document.addEventListener('touchstart', onDoc);
+        document.addEventListener('touchstart', onDoc, { passive: true });
+        window.addEventListener('resize', onRepo);
+        window.addEventListener('scroll', onRepo, true);
         return () => {
             document.removeEventListener('mousedown', onDoc);
             document.removeEventListener('touchstart', onDoc);
+            window.removeEventListener('resize', onRepo);
+            window.removeEventListener('scroll', onRepo, true);
         };
-    }, [open]);
+    }, [open, placeMenu]);
 
     const labelFor = (v) => {
         if (v === 'ALL' || v === 'All') return allLabel;
@@ -1911,10 +1940,55 @@ const UUSelect = ({ value, onChange, options = [], allLabel = 'All', className =
     };
     const currentLabel = labelFor(value);
 
+    const menu = open && menuBox ? createPortal(
+        <div
+            data-uu-select-menu="1"
+            className="min-w-[160px] overflow-y-auto rounded-xl border border-white/20 bg-slate-950 shadow-2xl shadow-black/70"
+            role="listbox"
+            style={{
+                position: 'fixed',
+                top: menuBox.top,
+                left: menuBox.left,
+                width: menuBox.width,
+                maxHeight: menuBox.maxHeight,
+                zIndex: 2147483646,
+                pointerEvents: 'auto',
+            }}
+        >
+            {list.map((s) => {
+                const val = s;
+                const selected = String(value) === String(val);
+                return (
+                    <button
+                        key={String(val)}
+                        type="button"
+                        role="option"
+                        aria-selected={selected}
+                        className={`w-full text-left px-3.5 py-3 flex items-center justify-between gap-2
+                                    ${selected ? 'bg-cyan-600/35 text-cyan-100' : 'text-white hover:bg-white/5 active:bg-cyan-500/20'}`}
+                        style={{ fontSize: 16 }}
+                        onClick={() => {
+                            onChange(val);
+                            setOpen(false);
+                        }}
+                    >
+                        <span className="truncate">{labelFor(val)}</span>
+                        <span className={`w-4 h-4 rounded-full border-2 shrink-0 flex items-center justify-center
+                            ${selected ? 'border-cyan-400 bg-cyan-500' : 'border-white/30'}`}>
+                            {selected ? <span className="w-1.5 h-1.5 rounded-full bg-white" /> : null}
+                        </span>
+                    </button>
+                );
+            })}
+        </div>,
+        document.body,
+    ) : null;
+
     return (
         <div className={`relative ${className}`} ref={ref}>
             <button
                 type="button"
+                ref={btnRef}
                 onClick={() => setOpen((o) => !o)}
                 className={`w-full flex items-center justify-between gap-2 bg-black/50 border border-white/10 rounded-xl
                             text-white outline-none focus:border-cyan-500 focus:ring-1 focus:ring-cyan-500/40
@@ -1926,45 +2000,10 @@ const UUSelect = ({ value, onChange, options = [], allLabel = 'All', className =
                 <span className="truncate">{currentLabel}</span>
                 <span className="text-cyan-400/80 text-[10px] shrink-0">{open ? '▲' : '▼'}</span>
             </button>
-            {open && (
-                <div
-                    className="absolute left-0 right-0 top-full mt-1 z-[10050] min-w-[160px] max-h-56 overflow-y-auto
-                               rounded-xl border border-white/20 bg-slate-900 shadow-2xl shadow-black/60"
-                    role="listbox"
-                >
-                    {list.map((s) => {
-                        const val = s;
-                        const selected = String(value) === String(val);
-                        return (
-                            <button
-                                key={String(val)}
-                                type="button"
-                                role="option"
-                                aria-selected={selected}
-                                className={`w-full text-left px-4 py-3 min-h-[44px] text-sm
-                                            border-b border-white/10 last:border-b-0
-                                            flex items-center justify-between gap-2
-                                            ${selected ? 'bg-cyan-600/35 text-cyan-100' : 'text-white hover:bg-white/5 active:bg-cyan-500/20'}`}
-                                style={{ fontSize: 16 }}
-                                onClick={() => {
-                                    onChange(val);
-                                    setOpen(false);
-                                }}
-                            >
-                                <span className="truncate">{labelFor(val)}</span>
-                                <span className={`w-4 h-4 rounded-full border-2 shrink-0 flex items-center justify-center
-                                    ${selected ? 'border-cyan-400 bg-cyan-500' : 'border-white/30'}`}>
-                                    {selected ? <span className="w-1.5 h-1.5 rounded-full bg-white" /> : null}
-                                </span>
-                            </button>
-                        );
-                    })}
-                </div>
-            )}
+            {menu}
         </div>
     );
 };
-
 
 const Input = ({ label, type, value, onChange, placeholder, isRequired = false, options = [] }) => {
     const id = React.useId();
@@ -1991,7 +2030,7 @@ const Input = ({ label, type, value, onChange, placeholder, isRequired = false, 
             const openUp = spaceBelow < 220 && r.top > spaceBelow;
             const maxHeight = Math.min(320, openUp ? Math.max(180, r.top - gap - 8) : Math.max(180, spaceBelow));
             const top = openUp ? Math.max(8, r.top - gap - maxHeight) : r.bottom + gap;
-            setSelectMenuBox({ top, left, width, maxHeight, zIndex: 99999 });
+            setSelectMenuBox({ top, left, width, maxHeight, zIndex: 2147483646 });
         };
         place();
         const onDoc = (e) => {
@@ -2096,7 +2135,7 @@ const Input = ({ label, type, value, onChange, placeholder, isRequired = false, 
                             left: selectMenuBox.left,
                             width: selectMenuBox.width,
                             maxHeight: selectMenuBox.maxHeight,
-                            zIndex: 99999,
+                            zIndex: 2147483646,
                         }}
                     >
                         <button
@@ -2942,7 +2981,7 @@ const Modal = ({ isOpen, onClose, title, children, glassClass = '', footer, anch
     const node = (
         <div
             className="fixed inset-0 z-[99999]"
-            style={{ position: 'fixed', inset: 0, zIndex: 99999 }}
+            style={{ position: 'fixed', inset: 0, zIndex: 2147483646 }}
             role="presentation"
         >
             {/* Light transparent scrim — page stays clearly visible */}
@@ -5576,6 +5615,7 @@ const uuDictionaryAnswer = (question) => {
         return { title: 'Dictionary · ' + top[0].d.term, body: body, topic: 'dictionary', source: 'dictionary' };
     } catch (e) { return null; }
 };
+
 
 
 const UU_AI_KNOWLEDGE = [
